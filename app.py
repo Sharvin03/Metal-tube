@@ -1,9 +1,10 @@
 import io
-import csv
 
 import numpy as np
 import streamlit as st
 from PIL import Image
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image as XLImage
 
 from tube_measure import measure_tube_from_bgr
 
@@ -41,6 +42,7 @@ if not uploaded_files:
     st.stop()
 
 summary_rows: list[dict[str, str | float]] = []
+excel_rows: list[dict[str, object]] = []
 
 for idx, uploaded in enumerate(uploaded_files, start=1):
     raw = uploaded.read()
@@ -87,6 +89,18 @@ for idx, uploaded in enumerate(uploaded_files, start=1):
                 "wall_thickness_px": "",
             }
         )
+        excel_rows.append(
+            {
+                "filename": uploaded.name,
+                "original_image": rgb.copy(),
+                "detection_overlay": overlay_rgb.copy(),
+                "status": "failed",
+                "geometry_source": "n/a",
+                "outer_diameter_px": "",
+                "inner_diameter_px": "",
+                "wall_thickness_px": "",
+            }
+        )
         continue
 
     outer_d_px = measurement.outer_diameter_px
@@ -114,32 +128,77 @@ for idx, uploaded in enumerate(uploaded_files, start=1):
             "wall_thickness_px": round(thickness_px, 2),
         }
     )
+    excel_rows.append(
+        {
+            "filename": uploaded.name,
+            "original_image": rgb.copy(),
+            "detection_overlay": overlay_rgb.copy(),
+            "status": "ok",
+            "geometry_source": method_label,
+            "outer_diameter_px": round(outer_d_px, 2),
+            "inner_diameter_px": round(inner_d_px, 2),
+            "wall_thickness_px": round(thickness_px, 2),
+        }
+    )
 
 if summary_rows:
     st.divider()
     st.subheader("Summary")
     st.dataframe(summary_rows, use_container_width=True)
 
-    csv_buffer = io.StringIO()
-    writer = csv.DictWriter(
-        csv_buffer,
-        fieldnames=[
-            "image_index",
-            "filename",
-            "status",
-            "geometry_source",
-            "outer_diameter_px",
-            "inner_diameter_px",
-            "wall_thickness_px",
-        ],
-    )
-    writer.writeheader()
-    writer.writerows(summary_rows)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Tube Measurements"
+    headers = [
+        "filename",
+        "original_image",
+        "detection_overlay",
+        "status",
+        "geometry_source",
+        "outer_diameter_px",
+        "inner_diameter_px",
+        "wall_thickness_px",
+    ]
+    sheet.append(headers)
+
+    # Layout tuned so thumbnails are easy to inspect in Excel.
+    sheet.column_dimensions["A"].width = 32
+    sheet.column_dimensions["B"].width = 24
+    sheet.column_dimensions["C"].width = 24
+    sheet.column_dimensions["D"].width = 12
+    sheet.column_dimensions["E"].width = 24
+    sheet.column_dimensions["F"].width = 20
+    sheet.column_dimensions["G"].width = 20
+    sheet.column_dimensions["H"].width = 20
+
+    thumb_size = (160, 160)
+    for row_idx, row in enumerate(excel_rows, start=2):
+        sheet.row_dimensions[row_idx].height = 120
+        sheet[f"A{row_idx}"] = row["filename"]
+        sheet[f"D{row_idx}"] = row["status"]
+        sheet[f"E{row_idx}"] = row["geometry_source"]
+        sheet[f"F{row_idx}"] = row["outer_diameter_px"]
+        sheet[f"G{row_idx}"] = row["inner_diameter_px"]
+        sheet[f"H{row_idx}"] = row["wall_thickness_px"]
+
+        for col, key in (("B", "original_image"), ("C", "detection_overlay")):
+            pil_img = Image.fromarray(row[key]).copy()
+            pil_img.thumbnail(thumb_size)
+            img_buffer = io.BytesIO()
+            pil_img.save(img_buffer, format="PNG")
+            img_buffer.seek(0)
+            xl_img = XLImage(img_buffer)
+            xl_img.anchor = f"{col}{row_idx}"
+            sheet.add_image(xl_img)
+
+    excel_buffer = io.BytesIO()
+    workbook.save(excel_buffer)
+    excel_buffer.seek(0)
 
     st.download_button(
-        "Download summary CSV",
-        data=csv_buffer.getvalue(),
-        file_name="tube_measurement_summary.csv",
-        mime="text/csv",
+        "Download summary Excel",
+        data=excel_buffer.getvalue(),
+        file_name="tube_measurement_summary.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
