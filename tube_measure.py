@@ -12,6 +12,8 @@ class TubeMeasurement:
     center_xy: tuple[float, float]
     outer_radius_px: float
     inner_radius_px: float
+    """How the geometry was estimated (for UI hints)."""
+    method: str = "unknown"
 
     @property
     def outer_diameter_px(self) -> float:
@@ -162,7 +164,7 @@ def _measure_by_contours(bgr: np.ndarray) -> tuple[Optional[TubeMeasurement], np
     if outer_r <= inner_r:
         return None, overlay
 
-    measurement = TubeMeasurement(center_xy=(cx, cy), outer_radius_px=outer_r, inner_radius_px=inner_r)
+    measurement = TubeMeasurement(center_xy=(cx, cy), outer_radius_px=outer_r, inner_radius_px=inner_r, method="contour")
 
     cv2.circle(overlay, (int(round(cx)), int(round(cy))), int(round(outer_r)), (0, 255, 0), 3, cv2.LINE_AA)
     cv2.circle(overlay, (int(round(cx)), int(round(cy))), int(round(inner_r)), (255, 0, 0), 3, cv2.LINE_AA)
@@ -202,7 +204,12 @@ def _pick_inner_outer(circles: np.ndarray) -> Optional[TubeMeasurement]:
             if sep > best_score:
                 inner_r, outer_r = (ri, rj) if ri < rj else (rj, ri)
                 cx, cy = (xi + xj) / 2.0, (yi + yj) / 2.0
-                best = TubeMeasurement(center_xy=(cx, cy), outer_radius_px=float(outer_r), inner_radius_px=float(inner_r))
+                best = TubeMeasurement(
+                    center_xy=(cx, cy),
+                    outer_radius_px=float(outer_r),
+                    inner_radius_px=float(inner_r),
+                    method="hough",
+                )
                 best_score = sep
 
     return best

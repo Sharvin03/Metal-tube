@@ -14,7 +14,6 @@ streamlit run app.py
 
 ## Notes
 
-- Results are always shown in **pixels**.
-- To get **mm**, enter a **Pixels per mm** calibration value (e.g., from a reference ruler/target in the same imaging setup).
+- Results are shown in **image pixels** only (no physical units without a known reference in the image).
 - Current backend uses **circle detection** (OpenCV HoughCircles). If you want a true deep-learning model, the same UI can call a trained segmentation/regression model instead.
 
